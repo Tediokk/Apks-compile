@@ -1,0 +1,66 @@
+name: Compilar SubBot
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Descompactar SubBot.zip
+        shell: bash
+        run: |
+          ls -la
+          test -f SubBot.zip || { echo "ERRO: SubBot.zip nao esta na raiz do repositorio"; exit 1; }
+          mkdir -p work
+          unzip -o -q SubBot.zip -d work
+          F=$(find work -name settings.gradle.kts | head -1)
+          test -n "$F" || { echo "ERRO: settings.gradle.kts nao encontrado no zip"; exit 1; }
+          D=$(dirname "$F")
+          echo "Projeto em: $D"
+          echo "PROJ=$D" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.7
+
+      - name: Preparar Android SDK
+        shell: bash
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" > /dev/null || true
+
+      - name: Compilar
+        shell: bash
+        run: |
+          cd "$PROJ"
+          gradle assembleDebug --stacktrace 2>&1 | tee "$GITHUB_WORKSPACE/build-log.txt"
+
+      - name: Separar o APK
+        shell: bash
+        run: |
+          mkdir -p out
+          cp "$PROJ/app/build/outputs/apk/debug/app-debug.apk" out/SubBot.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SubBot-APK
+          path: out/SubBot.apk
+
+      - name: Guardar o log (para me mandar se der erro)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: log-da-compilacao
+          path: build-log.txt
+          if-no-files-found: ignore
+          
